@@ -29,6 +29,47 @@ namespace angle
 {
 namespace
 {
+// Venture: a count can change between a vkEnumerate* count call and its fill call (a hybrid
+// laptop's loader adding or dropping a GPU, a driver answering differently between calls). The
+// fill then returns VK_INCOMPLETE, which is not an error: the array holds valid entries.
+// Repeat count+fill a bounded number of times while it is incomplete, then accept the entries
+// the last fill returned.
+constexpr int kEnumerateAttemptsVENTURE = 4;
+template <typename T, typename Enumerate>
+VkResult EnumerateAllVENTURE(std::vector<T> *out, Enumerate &&enumerate, const T &blank = T{})
+{
+    for (int attempt = 0; attempt < kEnumerateAttemptsVENTURE; ++attempt)
+    {
+        uint32_t count  = 0;
+        VkResult result = enumerate(&count, static_cast<T *>(nullptr));
+        if (result < VK_SUCCESS)
+        {
+            out->clear();
+            return result;
+        }
+        out->assign(count, blank);
+        if (count == 0)
+        {
+            return VK_SUCCESS;
+        }
+        result = enumerate(&count, out->data());
+        if (result < VK_SUCCESS)
+        {
+            out->clear();
+            return result;
+        }
+        if (count < out->size())
+        {
+            out->resize(count);
+        }
+        if (result != VK_INCOMPLETE)
+        {
+            return VK_SUCCESS;
+        }
+    }
+    return VK_SUCCESS;
+}
+
 // Note: most drivers use VK_MAKE_API_VERSION to create the version.
 VersionInfo ParseGenericDriverVersion(uint32_t driverVersion)
 {
@@ -225,16 +266,12 @@ class VulkanLibrary final : NonCopyable
             return extensionNames;
         }
 
-        uint32_t extensionCount = 0;
-        if (mPfnEnumerateInstanceExtensionProperties(nullptr, &extensionCount, nullptr) !=
-            VK_SUCCESS)
-        {
-            return extensionNames;
-        }
-
-        std::vector<VkExtensionProperties> extensions(extensionCount);
-        if (mPfnEnumerateInstanceExtensionProperties(nullptr, &extensionCount, extensions.data()) !=
-            VK_SUCCESS)
+        std::vector<VkExtensionProperties> extensions;
+        if (EnumerateAllVENTURE(&extensions,
+                                [&](uint32_t *count, VkExtensionProperties *properties) {
+                                    return mPfnEnumerateInstanceExtensionProperties(nullptr, count,
+                                                                                    properties);
+                                }) < VK_SUCCESS)
         {
             return extensionNames;
         }
@@ -536,17 +573,14 @@ bool GetSystemInfoVulkanWithICD(SystemInfo *info, vk::ICD preferredICD)
     auto pfnEnumeratePhysicalDevices     = vkLibrary.getEnumeratePhysicalDevicesFunc();
     auto pfnGetPhysicalDeviceProperties  = vkLibrary.getPhysicalDevicePropertiesFunc();
     auto pfnGetPhysicalDeviceProperties2 = vkLibrary.getPhysicalDeviceProperties2Func();
-    uint32_t physicalDeviceCount = 0;
-    if (pfnEnumeratePhysicalDevices(instance, &physicalDeviceCount, nullptr) != VK_SUCCESS)
+    std::vector<VkPhysicalDevice> physicalDevices;
+    if (EnumerateAllVENTURE(&physicalDevices, [&](uint32_t *count, VkPhysicalDevice *devices) {
+            return pfnEnumeratePhysicalDevices(instance, count, devices);
+        }) < VK_SUCCESS)
     {
         return false;
     }
-    std::vector<VkPhysicalDevice> physicalDevices(physicalDeviceCount);
-    if (pfnEnumeratePhysicalDevices(instance, &physicalDeviceCount, physicalDevices.data()) !=
-        VK_SUCCESS)
-    {
-        return false;
-    }
+    uint32_t physicalDeviceCount = static_cast<uint32_t>(physicalDevices.size());
 
     // If we get to here, we will likely provide a valid answer (unless an unknown vendorID):
     info->gpus.resize(physicalDeviceCount);
