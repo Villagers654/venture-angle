@@ -181,10 +181,21 @@ egl::Error DisplayVk::initialize(egl::Display *display)
     const VkDriverId preferredDriverId =
         static_cast<VkDriverId>(attribs.get(EGL_PLATFORM_ANGLE_VULKAN_DRIVER_ID_ANGLE, 0));
 
+    const auto *callbacks = reinterpret_cast<const EGLVulkanCreationCallbacksVENTURE *>(
+        attribs.get(EGL_PLATFORM_ANGLE_VULKAN_CREATION_CALLBACKS_VENTURE, 0));
+    if (callbacks &&
+        (callbacks->version != EGL_VULKAN_CREATION_CALLBACKS_VERSION_VENTURE ||
+         callbacks->size < sizeof(EGLVulkanCreationCallbacksVENTURE) ||
+         !callbacks->createInstance || !callbacks->choosePhysicalDevice ||
+         !callbacks->createDevice || !callbacks->deviceReady))
+    {
+        return egl::Error(EGL_BAD_ATTRIBUTE, "Invalid Venture Vulkan callback table");
+    }
+
     angle::Result result = mRenderer->initialize(
         this, this, desiredICD, preferredVendorId, preferredDeviceId, preferredDeviceUuid,
         preferredDriverUuid, preferredDriverId, useDebugLayers, getWSIExtension(), getWSILayer(),
-        getWindowSystem(), mState.featureOverrides);
+        getWindowSystem(), mState.featureOverrides, callbacks);
     ANGLE_TRY(angle::ToEGL(result, EGL_NOT_INITIALIZED));
 
     mDeviceQueueIndex = mRenderer->getDeviceQueueIndex(egl::ContextPriority::Medium);
@@ -562,7 +573,8 @@ void DisplayVk::generateExtensions(egl::DisplayExtensions *outExtensions) const
     outExtensions->imageDmaBufImportModifiersEXT = outExtensions->imageDmaBufImportEXT;
 
     // Disable context priority when non-zero memory init is enabled. This enforces a queue order.
-    outExtensions->contextPriority = !getFeatures().allocateNonZeroMemory.enabled;
+    outExtensions->contextPriority = !getFeatures().allocateNonZeroMemory.enabled &&
+                                     !mRenderer->hasCreationCallbacksVENTURE();
     outExtensions->noConfigContext = true;
 
 #if defined(ANGLE_PLATFORM_ANDROID) || defined(ANGLE_PLATFORM_LINUX)

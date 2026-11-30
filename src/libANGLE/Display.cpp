@@ -271,6 +271,7 @@ struct ANGLEPlatformDisplay
                          EGLAttrib vulkanDeviceUUID,
                          EGLAttrib vulkanDriverUUID,
                          EGLAttrib vulkanDriverID,
+                         EGLAttrib vulkanCreationCallbacks,
                          EGLAttrib enabledFeatureOverrides,
                          EGLAttrib disabledFeatureOverrides,
                          EGLAttrib disableAllNonOverriddenFeatures)
@@ -285,6 +286,7 @@ struct ANGLEPlatformDisplay
           vulkanDeviceUUID(EGLAttribToVulkanUUID(vulkanDeviceUUID)),
           vulkanDriverUUID(EGLAttribToVulkanUUID(vulkanDriverUUID)),
           vulkanDriverID(vulkanDriverID),
+          vulkanCreationCallbacks(vulkanCreationCallbacks),
           disableAllNonOverriddenFeatures(static_cast<bool>(disableAllNonOverriddenFeatures))
     {
         enabledFeatureOverridesHash =
@@ -297,7 +299,7 @@ struct ANGLEPlatformDisplay
     {
         return std::tie(nativeDisplayType, powerPreference, platformANGLEType, deviceIdHigh,
                         deviceIdLow, displayKey, nativePlatformType, x11VisualID, vulkanDeviceUUID,
-                        vulkanDriverUUID, vulkanDriverID, enabledFeatureOverridesHash,
+                        vulkanDriverUUID, vulkanDriverID, vulkanCreationCallbacks, enabledFeatureOverridesHash,
                         disabledFeatureOverridesHash, disableAllNonOverriddenFeatures);
     }
 
@@ -312,6 +314,7 @@ struct ANGLEPlatformDisplay
     VulkanUUID vulkanDeviceUUID{};
     VulkanUUID vulkanDriverUUID{};
     EGLAttrib vulkanDriverID{0};
+    EGLAttrib vulkanCreationCallbacks{0};
     size_t enabledFeatureOverridesHash;
     size_t disabledFeatureOverridesHash;
     bool disableAllNonOverriddenFeatures;
@@ -1250,10 +1253,12 @@ Display *Display::GetDisplayFromNativeDisplay(EGLenum platform,
         updatedAttribMap.get(EGL_PLATFORM_ANGLE_VULKAN_DRIVER_UUID_ANGLE, 0);
     const EGLAttrib vulkanDriverID =
         updatedAttribMap.get(EGL_PLATFORM_ANGLE_VULKAN_DRIVER_ID_ANGLE, 0);
+    const EGLAttrib vulkanCreationCallbacks =
+        updatedAttribMap.get(EGL_PLATFORM_ANGLE_VULKAN_CREATION_CALLBACKS_VENTURE, 0);
     const ANGLEPlatformDisplay combinedDisplayKey(
         nativeDisplay, powerPreference, platformANGLEType, deviceIdHigh, deviceIdLow, displayKey,
         nativePlatformType, x11VisualID, vulkanDeviceUUID, vulkanDriverUUID, vulkanDriverID,
-        enabledFeatureOverrides, disabledFeatureOverrides, disableAllNonOverriddenFeatures);
+        vulkanCreationCallbacks, enabledFeatureOverrides, disabledFeatureOverrides, disableAllNonOverriddenFeatures);
 
     display = GetANGLEPlatformDisplayMap()->getOrInsert(
         combinedDisplayKey, [platform, nativeDisplay]() -> Display * {
@@ -2493,6 +2498,7 @@ static ClientExtensions GenerateClientExtensions()
 
 #if defined(ANGLE_ENABLE_VULKAN)
     extensions.platformANGLEVulkan           = true;
+    extensions.vulkanCreationCallbacksVENTURE = true;
     extensions.platformANGLEVulkanDeviceUUID = true;
     extensions.platformANGLEDeviceId         = true;
 #endif

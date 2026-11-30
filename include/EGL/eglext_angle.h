@@ -469,4 +469,11 @@ EGLAPI void EGLAPIENTRY eglSetValidationEnabledANGLE(EGLBoolean validationState)
 
 // clang-format on
 
+/* Venture private tokens, not allocated by the Khronos registry. */
+#ifndef EGL_VENTURE_vulkan_creation_callbacks
+#define EGL_VENTURE_vulkan_creation_callbacks 1
+#define EGL_PLATFORM_ANGLE_VULKAN_CREATION_CALLBACKS_VENTURE 0x51500001
+#define EGL_VULKAN_QUEUE_INDEX_VENTURE 0x51500002
+#endif
+
 #endif  // INCLUDE_EGL_EGLEXT_ANGLE_

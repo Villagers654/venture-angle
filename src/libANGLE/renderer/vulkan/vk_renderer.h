@@ -36,6 +36,7 @@
 #include "libANGLE/renderer/vulkan/vk_mem_alloc_wrapper.h"
 #include "libANGLE/renderer/vulkan/vk_resource.h"
 #include "vulkan/vulkan_core.h"
+#include "EGL/eglext_angle_venture.h"
 
 namespace angle
 {
@@ -175,7 +176,8 @@ class Renderer : angle::NonCopyable
                              const char *wsiExtension,
                              const char *wsiLayer,
                              angle::NativeWindowSystem nativeWindowSystem,
-                             const angle::FeatureOverrides &featureOverrides);
+                             const angle::FeatureOverrides &featureOverrides,
+                             const EGLVulkanCreationCallbacksVENTURE *creationCallbacks = nullptr);
 
     // Reload volk vk* function ptrs if needed for an already initialized Renderer
     void reloadVolkIfNeeded() const;
@@ -255,6 +257,7 @@ class Renderer : angle::NonCopyable
     const ShPixelLocalStorageOptions &getNativePixelLocalStorageOptions() const;
     void initializeFrontendFeatures(angle::FrontendFeatures *features) const;
 
+    bool hasCreationCallbacksVENTURE() const { return mCreationCallbacks.createInstance != nullptr; }
     uint32_t getQueueFamilyIndex() const { return mCurrentQueueFamilyIndex; }
     const VkQueueFamilyProperties &getQueueFamilyProperties() const
     {
@@ -969,6 +972,7 @@ class Renderer : angle::NonCopyable
     angle::ShadingRateMap mSupportedFragmentShadingRateEXTSampleCounts;
 
     std::vector<VkQueueFamilyProperties2> mQueueFamilyProperties2;
+    EGLVulkanCreationCallbacksVENTURE mCreationCallbacks = {};
     uint32_t mCurrentQueueFamilyIndex;
     uint32_t mMaxVertexAttribDivisor;
     VkDeviceSize mMaxVertexAttribStride;

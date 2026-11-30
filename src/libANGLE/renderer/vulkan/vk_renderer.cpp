@@ -2491,8 +2491,10 @@ angle::Result Renderer::initialize(vk::ErrorContext *context,
                                    const char *wsiExtension,
                                    const char *wsiLayer,
                                    angle::NativeWindowSystem nativeWindowSystem,
-                                   const angle::FeatureOverrides &featureOverrides)
+                                   const angle::FeatureOverrides &featureOverrides,
+                                   const EGLVulkanCreationCallbacksVENTURE *creationCallbacks)
 {
+    mCreationCallbacks = creationCallbacks ? *creationCallbacks : EGLVulkanCreationCallbacksVENTURE{};
     const std::string enableVulkanApiPerfCountersProp = angle::GetEnvironmentVarOrAndroidProperty(
         "ANGLE_ENABLE_VULKAN_API_PERF_COUNTERS", "debug.angle.enable_vulkan_api_perf_counters");
     if (enableVulkanApiPerfCountersProp == "1")
@@ -2673,7 +2675,16 @@ angle::Result Renderer::initialize(vk::ErrorContext *context,
 
     {
         ANGLE_SCOPED_DISABLE_MSAN();
-        ANGLE_VK_TRY(context, VK_CALL(vkCreateInstance, &instanceInfo, nullptr, &mInstance));
+        if (hasCreationCallbacksVENTURE())
+        {
+            ANGLE_VK_TRY(context, mCreationCallbacks.createInstance(
+                mCreationCallbacks.userData, vkGetInstanceProcAddr, &instanceInfo, nullptr, &mInstance));
+            ANGLE_VK_CHECK(context, mInstance != VK_NULL_HANDLE, VK_ERROR_INITIALIZATION_FAILED);
+        }
+        else
+        {
+            ANGLE_VK_TRY(context, VK_CALL(vkCreateInstance, &instanceInfo, nullptr, &mInstance));
+        }
 #if defined(ANGLE_SHARED_LIBVULKAN)
         // Load volk if we are linking dynamically
         VK_CALL(volkLoadInstance, mInstance);
@@ -2720,6 +2731,18 @@ angle::Result Renderer::initialize(vk::ErrorContext *context,
     std::vector<VkPhysicalDevice> physicalDevices(physicalDeviceCount);
     ANGLE_VK_TRY(context, VK_CALL(vkEnumeratePhysicalDevices, mInstance, &physicalDeviceCount,
                                   physicalDevices.data()));
+    if (hasCreationCallbacksVENTURE())
+    {
+        VkPhysicalDevice selected = VK_NULL_HANDLE;
+        ANGLE_VK_TRY(context, mCreationCallbacks.choosePhysicalDevice(
+            mCreationCallbacks.userData, vkGetInstanceProcAddr, mInstance,
+            physicalDeviceCount, physicalDevices.data(), &selected));
+        ANGLE_VK_CHECK(context,
+            std::find(physicalDevices.begin(), physicalDevices.end(), selected) != physicalDevices.end(),
+            VK_ERROR_INITIALIZATION_FAILED);
+        // Retain ANGLE's property/driver queries, with no fallback to another GPU.
+        physicalDevices.assign(1, selected);
+    }
     VK_CALL_WITH_API(
         VulkanApiFunction::vkGetPhysicalDeviceProperties2,
         ChoosePhysicalDevice(vkGetPhysicalDeviceProperties2, physicalDevices, mEnabledICD,
@@ -2837,6 +2860,12 @@ angle::Result Renderer::initialize(vk::ErrorContext *context,
     // present because of EGL_KHR_surfaceless_context or simply pbuffers.  So far, only MoltenVk
     // seems to expose multiple queue families, and using the first queue family is fine with
     // it.
+    if (hasCreationCallbacksVENTURE())
+    {
+        // Venture r3b's common initialization protocol: one unprotected queue
+        // shared with XR_KHR_vulkan_enable2, including its actual queue index.
+        mFeatures.supportsProtectedMemory.enabled = false;
+    }
     ANGLE_TRY(createDeviceAndQueue(context, firstQueueFamily, globalPriority));
 
     // Initialize the format table.
@@ -4845,6 +4874,12 @@ angle::Result Renderer::createDeviceAndQueue(vk::ErrorContext *context,
     uint32_t queueCount = std::min(queueFamily.getDeviceQueueCount(),
                                    static_cast<uint32_t>(egl::ContextPriority::EnumCount));
 
+    if (hasCreationCallbacksVENTURE())
+    {
+        queueCount = 1;
+        globalPriority = VK_QUEUE_GLOBAL_PRIORITY_MEDIUM;
+    }
+
     // We use VK_QUEUE_GLOBAL_PRIORITY_REALTIME only if queueCount >=3
     if (globalPriority == VK_QUEUE_GLOBAL_PRIORITY_REALTIME && queueCount < 3)
     {
@@ -4950,7 +4985,17 @@ angle::Result Renderer::createDeviceAndQueue(vk::ErrorContext *context,
     // may also generate messages.
     initializeValidationMessageSuppressions();
 
-    ANGLE_VK_TRY(context, VK_CALL(vkCreateDevice, mPhysicalDevice, &createInfo, nullptr, &mDevice));
+    if (hasCreationCallbacksVENTURE())
+    {
+        ANGLE_VK_TRY(context, mCreationCallbacks.createDevice(
+            mCreationCallbacks.userData, vkGetInstanceProcAddr, mInstance, mPhysicalDevice,
+            &createInfo, nullptr, &mDevice));
+        ANGLE_VK_CHECK(context, mDevice != VK_NULL_HANDLE, VK_ERROR_INITIALIZATION_FAILED);
+    }
+    else
+    {
+        ANGLE_VK_TRY(context, VK_CALL(vkCreateDevice, mPhysicalDevice, &createInfo, nullptr, &mDevice));
+    }
 #if defined(ANGLE_SHARED_LIBVULKAN)
     // Load volk if we are loading dynamically
     VK_CALL(volkLoadDevice, mDevice);
@@ -4959,6 +5004,12 @@ angle::Result Renderer::createDeviceAndQueue(vk::ErrorContext *context,
     initDeviceExtensionEntryPoints();
 
     ANGLE_TRY(mCommandQueue.init(context, queueFamily, enableProtectedContent, queueCount));
+    if (hasCreationCallbacksVENTURE())
+    {
+        const DeviceQueueIndex queue = getDeviceQueueIndex(egl::ContextPriority::Medium);
+        mCreationCallbacks.deviceReady(mCreationCallbacks.userData, mInstance, mPhysicalDevice,
+            mDevice, queue.familyIndex(), queue.queueIndex(), getQueue(egl::ContextPriority::Medium));
+    }
     ANGLE_TRY(mCleanUpThread.init());
 
     if (mFeatures.forceMaxUniformBufferSize16KB.enabled)

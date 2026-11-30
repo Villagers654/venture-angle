@@ -686,6 +686,13 @@ bool ValidateGetPlatformDisplayCommon(const ValidationContext *val,
 
     attribMap.initializeWithoutValidation();
 
+    if (attribMap.contains(EGL_PLATFORM_ANGLE_VULKAN_CREATION_CALLBACKS_VENTURE) &&
+        platform != EGL_PLATFORM_ANGLE_ANGLE)
+    {
+        val->setError(EGL_BAD_ATTRIBUTE, "Venture callbacks require the ANGLE platform");
+        return false;
+    }
+
     if (platform != EGL_PLATFORM_DEVICE_EXT)
     {
         EGLAttrib platformType       = EGL_PLATFORM_ANGLE_TYPE_DEFAULT_ANGLE;
@@ -695,6 +702,7 @@ bool ValidateGetPlatformDisplayCommon(const ValidationContext *val,
         bool luidSpecified           = false;
         bool deviceIdSpecified       = false;
         bool vkDeviceUuidSpecified   = false;
+        bool vulkanCreationCallbacksSpecified = false;
 
         Optional<EGLAttrib> majorVersion;
         Optional<EGLAttrib> minorVersion;
@@ -860,6 +868,15 @@ bool ValidateGetPlatformDisplayCommon(const ValidationContext *val,
                 case EGL_PLATFORM_ANGLE_D3D_LUID_HIGH_ANGLE:
                 case EGL_PLATFORM_ANGLE_D3D_LUID_LOW_ANGLE:
                     luidSpecified = true;
+                    break;
+
+                case EGL_PLATFORM_ANGLE_VULKAN_CREATION_CALLBACKS_VENTURE:
+                    if (!clientExtensions.vulkanCreationCallbacksVENTURE)
+                    {
+                        val->setError(EGL_BAD_ATTRIBUTE, "Venture Vulkan callbacks unavailable");
+                        return false;
+                    }
+                    vulkanCreationCallbacksSpecified = true;
                     break;
 
                 case EGL_PLATFORM_ANGLE_VULKAN_DEVICE_UUID_ANGLE:
@@ -1068,6 +1085,14 @@ bool ValidateGetPlatformDisplayCommon(const ValidationContext *val,
                 default:
                     break;
             }
+        }
+
+        if (vulkanCreationCallbacksSpecified &&
+            (platform != EGL_PLATFORM_ANGLE_ANGLE ||
+             platformType != EGL_PLATFORM_ANGLE_TYPE_VULKAN_ANGLE))
+        {
+            val->setError(EGL_BAD_ATTRIBUTE, "Venture callbacks require explicit ANGLE Vulkan");
+            return false;
         }
 
         if (platformType == EGL_PLATFORM_ANGLE_TYPE_VULKAN_ANGLE)
@@ -6930,6 +6955,7 @@ bool ValidateQueryDeviceAttribEXT(const ValidationContext *val,
         case EGL_VULKAN_DEVICE_EXTENSIONS_ANGLE:
         case EGL_VULKAN_FEATURES_ANGLE:
         case EGL_VULKAN_QUEUE_ANGLE:
+        case EGL_VULKAN_QUEUE_INDEX_VENTURE:
         case EGL_VULKAN_QUEUE_FAMILIY_INDEX_ANGLE:
         case EGL_VULKAN_GET_INSTANCE_PROC_ADDR:
             if (!device->getExtensions().deviceVulkan)

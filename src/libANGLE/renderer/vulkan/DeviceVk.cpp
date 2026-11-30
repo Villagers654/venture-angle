@@ -92,6 +92,13 @@ egl::Error DeviceVk::getAttribute(const egl::Display *display, EGLint attribute,
             *outValue = mRenderer->getQueue(egl::ContextPriority::Medium);
             return egl::NoError();
         }
+        case EGL_VULKAN_QUEUE_INDEX_VENTURE:
+        {
+            intptr_t index = static_cast<intptr_t>(
+                mRenderer->getDeviceQueueIndex(egl::ContextPriority::Medium).queueIndex());
+            *outValue = reinterpret_cast<void *>(index);
+            return egl::NoError();
+        }
         case EGL_VULKAN_QUEUE_FAMILIY_INDEX_ANGLE:
         {
             intptr_t index = static_cast<intptr_t>(mRenderer->getQueueFamilyIndex());
