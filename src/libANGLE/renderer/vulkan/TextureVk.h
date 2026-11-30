@@ -550,7 +550,8 @@ class TextureVk : public TextureImpl, public angle::ObserverInterface
     RenderTargetVk *getMultiLayerRenderTarget(ContextVk *contextVk,
                                               gl::LevelIndex level,
                                               gl::LayerIndex layer,
-                                              GLuint layerCount);
+                                              GLuint layerCount,
+                                              gl::RenderToTextureImageIndex renderToTextureIndex);
     angle::Result getLevelLayerImageView(ContextVk *contextVk,
                                          gl::OwnerLevel level,
                                          gl::OwnerLayer layer,
@@ -690,7 +691,8 @@ class TextureVk : public TextureImpl, public angle::ObserverInterface
     // Multi-layer render targets stored as a hash map.  This is used for layered attachments
     // which covers the entire layer (glFramebufferTextureLayer) or multiview attachments which
     // cover a range of layers (glFramebufferTextureMultiviewOVR).
-    angle::HashMap<vk::ImageSubresourceRange, std::unique_ptr<RenderTargetVk>>
+    angle::HashMap<vk::ImageSubresourceRange,
+                   gl::RenderToTextureImageMap<std::unique_ptr<RenderTargetVk>>>
         mMultiLayerRenderTargets;
 
     // |mImage| wraps a VkImage and VkDeviceMemory that represents the gl::Texture. |mOwnsImage|

@@ -3549,7 +3549,8 @@ angle::Result TextureVk::getAttachmentRenderTarget(const gl::Context *context,
     else
     {
         ASSERT(layerCount > 0);
-        *rtOut = getMultiLayerRenderTarget(contextVk, requestedLevel, layerIndex, layerCount);
+        *rtOut = getMultiLayerRenderTarget(contextVk, requestedLevel, layerIndex, layerCount,
+                                            renderToTextureIndex);
     }
 
     return angle::Result::Continue;
@@ -3737,7 +3738,8 @@ void TextureVk::initSingleLayerRenderTargets(ContextVk *contextVk,
 RenderTargetVk *TextureVk::getMultiLayerRenderTarget(ContextVk *contextVk,
                                                      gl::LevelIndex ownLevel,
                                                      gl::LayerIndex ownLayer,
-                                                     GLuint layerCount)
+                                                     GLuint layerCount,
+                                                     gl::RenderToTextureImageIndex renderToTextureIndex)
 {
     const gl::OwnerLevel level = mState.toOwnerLevel(ownLevel);
     const gl::OwnerLayer layer = mState.toOwnerLayer(ownLayer);
@@ -3745,22 +3747,33 @@ RenderTargetVk *TextureVk::getMultiLayerRenderTarget(ContextVk *contextVk,
     vk::ImageSubresourceRange range =
         mImageView.getSubresourceDrawRange(level, layer, vk::GetLayerMode(*mImage, layerCount));
 
-    auto iter = mMultiLayerRenderTargets.find(range);
-    if (iter != mMultiLayerRenderTargets.end())
+    auto &rt = mMultiLayerRenderTargets[range][renderToTextureIndex];
+    if (rt)
     {
-        return iter->second.get();
+        return rt.get();
     }
+    rt = std::make_unique<RenderTargetVk>();
 
-    // Create the layered render target.  Note that multisampled render to texture is not
-    // allowed with layered render targets; nor is YUV rendering.
-    std::unique_ptr<RenderTargetVk> &rt = mMultiLayerRenderTargets[range];
-    if (!rt)
+    vk::ImageHelper *drawImage            = mImage;
+    vk::ImageViewHelper *drawImageViews    = &mImageView;
+    vk::ImageHelper *resolveImage          = nullptr;
+    vk::ImageViewHelper *resolveImageViews = nullptr;
+    RenderTargetTransience transience = RenderTargetTransience::Default;
+    if (renderToTextureIndex != gl::RenderToTextureImageIndex::Default)
     {
-        rt = std::make_unique<RenderTargetVk>();
+        // OVR_multiview_multisampled_render_to_texture: the implicit MSAA
+        // attachment and its resolve view must cover the same view layers.
+        const uint32_t imageLevel = ownLevel.get();
+        resolveImage = mImage;
+        resolveImageViews = &mImageView;
+        drawImage = &mMultisampledImages->at(renderToTextureIndex)[imageLevel];
+        drawImageViews = &mMultisampledImageViews->at(renderToTextureIndex)[imageLevel];
+        transience = mImage->getAspectFlags() == VK_IMAGE_ASPECT_COLOR_BIT
+                         ? RenderTargetTransience::MultisampledTransient
+                         : RenderTargetTransience::EntirelyTransient;
     }
-
-    rt->init(mImage, &mImageView, nullptr, nullptr, level, layer, layerCount,
-             RenderTargetTransience::Default);
+    rt->init(drawImage, drawImageViews, resolveImage, resolveImageViews, level, layer,
+             layerCount, transience);
 
     return rt.get();
 }
@@ -4681,7 +4694,11 @@ void TextureVk::releaseImageViews(ContextVk *contextVk)
 
     for (auto &renderTargetPair : mMultiLayerRenderTargets)
     {
-        renderTargetPair.second->releaseFramebuffers(contextVk);
+        for (auto &renderTarget : renderTargetPair.second)
+        {
+            if (renderTarget)
+                renderTarget->releaseFramebuffers(contextVk);
+        }
     }
     mMultiLayerRenderTargets.clear();
 }
@@ -5001,7 +5018,11 @@ angle::Result TextureVk::refreshImageViews(ContextVk *contextVk)
         }
         for (auto &renderTargetPair : mMultiLayerRenderTargets)
         {
-            renderTargetPair.second->releaseFramebuffers(contextVk);
+            for (auto &renderTarget : renderTargetPair.second)
+            {
+                if (renderTarget)
+                    renderTarget->releaseFramebuffers(contextVk);
+            }
         }
     }
 
