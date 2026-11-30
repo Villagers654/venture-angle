@@ -1,3 +1,11 @@
+# venture-angle
+
+[ANGLE](https://chromium.googlesource.com/angle/angle) (commit `d2e5e488da0c`) with the changes [Venture](https://github.com/Villagers654/Venture) uses to run Quest games' OpenGL ES on Vulkan. The `venture` branch holds them, one commit per change.
+
+BSD 3-Clause License, as upstream (see LICENSE).
+
+---
+
 # ANGLE - Almost Native Graphics Layer Engine
 
 The goal of ANGLE is to allow users of multiple operating systems to seamlessly run WebGL and other
