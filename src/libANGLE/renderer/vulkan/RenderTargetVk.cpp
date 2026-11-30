@@ -415,13 +415,13 @@ angle::Result RenderTargetVk::flushStagedUpdates(ContextVk *contextVk,
 
 bool RenderTargetVk::hasDefinedContent() const
 {
-    vk::ImageHelper *image = getOwnerOfData();
+    vk::ImageHelper *image = keepsMultisampledContent() ? mImage : getOwnerOfData();
     return image->hasSubresourceDefinedContent(mLevelIndexGL, mLayerIndex, mLayerCount);
 }
 
 bool RenderTargetVk::hasDefinedStencilContent() const
 {
-    vk::ImageHelper *image = getOwnerOfData();
+    vk::ImageHelper *image = keepsMultisampledContent() ? mImage : getOwnerOfData();
     return image->hasSubresourceDefinedStencilContent(mLevelIndexGL, mLayerIndex, mLayerCount);
 }
 
@@ -431,6 +431,12 @@ void RenderTargetVk::invalidateEntireContent(ContextVk *contextVk,
     vk::ImageHelper *image = getOwnerOfData();
     image->invalidateSubresourceContent(contextVk, mLevelIndexGL, mLayerIndex, mLayerCount,
                                         preferToKeepContentsDefinedOut);
+    if (keepsMultisampledContent())
+    {
+        bool preferToKeepMultisampledContentsDefined = false;
+        mImage->invalidateSubresourceContent(contextVk, mLevelIndexGL, mLayerIndex, mLayerCount,
+                                             &preferToKeepMultisampledContentsDefined);
+    }
 }
 
 void RenderTargetVk::invalidateEntireStencilContent(ContextVk *contextVk,
@@ -439,6 +445,13 @@ void RenderTargetVk::invalidateEntireStencilContent(ContextVk *contextVk,
     vk::ImageHelper *image = getOwnerOfData();
     image->invalidateSubresourceStencilContent(contextVk, mLevelIndexGL, mLayerIndex, mLayerCount,
                                                preferToKeepContentsDefinedOut);
+    if (keepsMultisampledContent())
+    {
+        bool preferToKeepMultisampledContentsDefined = false;
+        mImage->invalidateSubresourceStencilContent(contextVk, mLevelIndexGL, mLayerIndex,
+                                                    mLayerCount,
+                                                    &preferToKeepMultisampledContentsDefined);
+    }
 }
 
 gl::OwnerImageIndex RenderTargetVk::getImageIndexForClear(uint32_t layerCount) const

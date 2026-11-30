@@ -3884,21 +3884,24 @@ angle::Result FramebufferVk::startNewRenderPass(ContextVk *contextVk,
         // If the image data was previously discarded (with no update in between), don't attempt to
         // load the image.  Additionally, if the multisampled image data is transient and there is
         // no resolve attachment, there's no data to load.  The latter is the case with
-        // depth/stencil texture attachments per GL_EXT_multisampled_render_to_texture2.
-        if (!depthStencilRenderTarget->hasDefinedContent() ||
-            depthStencilRenderTarget->isEntirelyTransient())
+        // depth/stencil texture attachments per GL_EXT_multisampled_render_to_texture2, unless the
+        // multisampled image keeps its contents (see RenderTargetVk::keepsMultisampledContent) so
+        // that depth survives a render pass break.
+        const bool keepsMultisampledContent = depthStencilRenderTarget->keepsMultisampledContent();
+        const bool discardsMultisampledContent =
+            depthStencilRenderTarget->isEntirelyTransient() && !keepsMultisampledContent;
+        if (!depthStencilRenderTarget->hasDefinedContent() || discardsMultisampledContent)
         {
             depthLoadOp = vk::RenderPassLoadOp::DontCare;
         }
-        if (!depthStencilRenderTarget->hasDefinedStencilContent() ||
-            depthStencilRenderTarget->isEntirelyTransient())
+        if (!depthStencilRenderTarget->hasDefinedStencilContent() || discardsMultisampledContent)
         {
             stencilLoadOp = vk::RenderPassLoadOp::DontCare;
         }
 
         // If depth/stencil image is transient, no need to store its data at the end of the render
         // pass.
-        if (depthStencilRenderTarget->isImageTransient())
+        if (depthStencilRenderTarget->isImageTransient() && !keepsMultisampledContent)
         {
             depthStoreOp   = vk::RenderPassStoreOp::DontCare;
             stencilStoreOp = vk::RenderPassStoreOp::DontCare;
