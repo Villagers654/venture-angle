@@ -34,6 +34,10 @@ typedef struct EGLVulkanCreationCallbacksVENTURE
     void (VKAPI_PTR *deviceReady)(void *userData, VkInstance instance,
                                   VkPhysicalDevice physicalDevice, VkDevice device,
                                   uint32_t queueFamily, uint32_t queueIndex, VkQueue queue);
+    // Optional tail; a 48-byte v1 table remains valid. Called before volk loads
+    // dispatch, so pipeline entry points can be observed without a Vulkan layer.
+    PFN_vkGetInstanceProcAddr (VKAPI_PTR *wrapLoader)(void *userData,
+                                                    PFN_vkGetInstanceProcAddr loader);
 } EGLVulkanCreationCallbacksVENTURE;
 
 #endif  // INCLUDE_EGL_EGLEXT_ANGLE_VENTURE_H_

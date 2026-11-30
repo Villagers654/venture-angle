@@ -185,7 +185,7 @@ egl::Error DisplayVk::initialize(egl::Display *display)
         attribs.get(EGL_PLATFORM_ANGLE_VULKAN_CREATION_CALLBACKS_VENTURE, 0));
     if (callbacks &&
         (callbacks->version != EGL_VULKAN_CREATION_CALLBACKS_VERSION_VENTURE ||
-         callbacks->size < sizeof(EGLVulkanCreationCallbacksVENTURE) ||
+         callbacks->size < offsetof(EGLVulkanCreationCallbacksVENTURE, wrapLoader) ||
          !callbacks->createInstance || !callbacks->choosePhysicalDevice ||
          !callbacks->createDevice || !callbacks->deviceReady))
     {

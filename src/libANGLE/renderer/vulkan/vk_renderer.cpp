@@ -2494,7 +2494,16 @@ angle::Result Renderer::initialize(vk::ErrorContext *context,
                                    const angle::FeatureOverrides &featureOverrides,
                                    const EGLVulkanCreationCallbacksVENTURE *creationCallbacks)
 {
-    mCreationCallbacks = creationCallbacks ? *creationCallbacks : EGLVulkanCreationCallbacksVENTURE{};
+    mCreationCallbacks = {};
+    if (creationCallbacks)
+    {
+        memcpy(&mCreationCallbacks, creationCallbacks,
+               offsetof(EGLVulkanCreationCallbacksVENTURE, wrapLoader));
+        if (creationCallbacks->size >= sizeof(mCreationCallbacks))
+        {
+            mCreationCallbacks.wrapLoader = creationCallbacks->wrapLoader;
+        }
+    }
     const std::string enableVulkanApiPerfCountersProp = angle::GetEnvironmentVarOrAndroidProperty(
         "ANGLE_ENABLE_VULKAN_API_PERF_COUNTERS", "debug.angle.enable_vulkan_api_perf_counters");
     if (enableVulkanApiPerfCountersProp == "1")
@@ -2512,6 +2521,14 @@ angle::Result Renderer::initialize(vk::ErrorContext *context,
         PFN_vkGetInstanceProcAddr vulkanLoaderGetInstanceProcAddr =
             reinterpret_cast<PFN_vkGetInstanceProcAddr>(
                 angle::GetLibrarySymbol(mLibVulkanLibrary, "vkGetInstanceProcAddr"));
+
+        if (mCreationCallbacks.wrapLoader)
+        {
+            vulkanLoaderGetInstanceProcAddr = mCreationCallbacks.wrapLoader(
+                mCreationCallbacks.userData, vulkanLoaderGetInstanceProcAddr);
+            ANGLE_VK_CHECK(context, vulkanLoaderGetInstanceProcAddr,
+                           VK_ERROR_INITIALIZATION_FAILED);
+        }
 
         // Set all vk* function ptrs
         VK_CALL(volkInitializeCustom, vulkanLoaderGetInstanceProcAddr);
