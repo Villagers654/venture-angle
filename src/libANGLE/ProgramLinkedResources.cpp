@@ -754,10 +754,8 @@ LinkMismatchError LinkValidateVaryings(const sh::ShaderVariable &outputVarying,
         return LinkMismatchError::LOCATION_MISMATCH;
     }
 
-    if (!sh::InterpolationTypesMatch(outputVarying.interpolation, inputVarying.interpolation))
-    {
-        return LinkMismatchError::INTERPOLATION_TYPE_MISMATCH;
-    }
+    // Interpolation qualifiers may differ: the fragment shader's decides, as in desktop GL 4.3+
+    // and Vulkan. Adreno and Mali link such programs, and Quest games ship them.
 
     if (shaderVersion == 100 && outputVarying.isInvariant != inputVarying.isInvariant)
     {
