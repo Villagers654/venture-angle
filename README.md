@@ -4,6 +4,8 @@
 
 BSD 3-Clause License, as upstream (see LICENSE).
 
+Releases (`venture-<commit>`) carry the built libraries for Windows x64, Linux x64 and Linux arm64, which Venture downloads at build time, pinned by SHA-256. `venture/build.py` builds them and `.github/workflows/venture-release.yml` publishes them on every push to `venture`.
+
 ---
 
 # ANGLE - Almost Native Graphics Layer Engine

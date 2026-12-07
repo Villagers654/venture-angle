@@ -1,0 +1,141 @@
+# Venture's ANGLE for Windows x64, Linux x64 and Linux arm64 (venture/build.py),
+# published as release venture-<commit12> with SHA256SUMS. Venture pins a
+# release by commit and the archives' SHA-256 (its tools/angle/fetch_angle.py).
+# Runs on every push to `venture` and on demand; a commit that already has its
+# release is not built again.
+name: Venture release
+
+on:
+  push:
+    branches: [venture]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: venture-release-${{ github.sha }}
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag: ${{ steps.tag.outputs.tag }}
+      exists: ${{ steps.tag.outputs.exists }}
+    steps:
+      - id: tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="venture-${GITHUB_SHA:0:12}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          if gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  windows-x64:
+    needs: check
+    if: needs.check.outputs.exists != 'true'
+    runs-on: windows-2025
+    timeout-minutes: 360
+    steps:
+      - run: git config --global core.longpaths true
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: venture
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      # D: has the space for Chromium's checkout and the MSVC files.
+      - run: python venture/build.py --target windows-x64 --out dist --cache D:\angle --jobs 4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: angle-windows-x64
+          path: dist/angle-windows-x64.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+
+  linux-x64:
+    needs: check
+    if: needs.check.outputs.exists != 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: venture
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      # Built in the glibc 2.35 baseline Venture's Linux release builds in, so
+      # the libraries load on every distribution Venture supports.
+      - name: Baseline image
+        run: podman build -t venture-angle-baseline -f venture/linux-baseline/Containerfile venture/linux-baseline
+      - name: Build
+        run: |
+          podman run --rm --userns=keep-id --network=host --security-opt label=disable \
+            -v "$PWD:$PWD" -w "$PWD" -e HOME="$PWD/_home" venture-angle-baseline \
+            bash -c 'mkdir -p "$HOME" && git config --global --add safe.directory "*" &&
+                     python3 venture/build.py --target linux-x64 --out dist --jobs 4'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: angle-linux-x64
+          path: dist/angle-linux-x64.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+
+  # Chromium ships no arm64-hosted clang: apt.llvm.org's LLVM of the clang major
+  # the pinned toolchain expects compiles it, linked against Chromium's arm64
+  # sysroot, so the libraries load on any glibc Venture supports.
+  linux-arm64:
+    needs: check
+    if: needs.check.outputs.exists != 'true'
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: venture
+      - name: Free disk space
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+      - name: Build
+        run: |
+          major=$(python3 venture/build.py --target linux-arm64 --out dist --prepare-only | sed -n 's/^clang_major=//p')
+          [ -n "$major" ] || { echo "No clang_version in Chromium's toolchain.gni"; exit 1; }
+          # A released major has its own suite; the newest one is trunk's.
+          suite=llvm-toolchain-noble-$major
+          curl -fsI "https://apt.llvm.org/noble/dists/$suite/Release" >/dev/null || suite=llvm-toolchain-noble
+          curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm.gpg
+          echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] https://apt.llvm.org/noble/ $suite main" |
+            sudo tee /etc/apt/sources.list.d/llvm.list
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends "clang-$major" "lld-$major" "llvm-$major" "libclang-rt-$major-dev"
+          python3 venture/build.py --target linux-arm64 --out dist --host-llvm "/usr/lib/llvm-$major" --jobs 4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: angle-linux-arm64
+          path: dist/angle-linux-arm64.tar.gz
+          if-no-files-found: error
+          compression-level: 0
+
+  release:
+    needs: [check, windows-x64, linux-x64, linux-arm64]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: angle-*
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          cd dist
+          sha256sum angle-*.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "$TAG" --notes "Venture's ANGLE at ${GITHUB_SHA} (venture/build.py). SHA-256:
+          $(sed 's/^/    /' SHA256SUMS)" angle-*.tar.gz SHA256SUMS
