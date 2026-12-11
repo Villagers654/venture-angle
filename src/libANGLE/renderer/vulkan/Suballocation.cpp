@@ -10,6 +10,9 @@
 // #include "libANGLE/renderer/vulkan/vk_utils.h"
 
 #include "libANGLE/renderer/vulkan/Suballocation.h"
+
+#include <cstring>
+
 #include "libANGLE/Context.h"
 #include "libANGLE/renderer/vulkan/vk_mem_alloc_wrapper.h"
 #include "libANGLE/renderer/vulkan/vk_renderer.h"
@@ -39,7 +42,8 @@ BufferBlock::BufferBlock(BufferBlock &&other)
       mMemoryTypeIndex(other.mMemoryTypeIndex),
       mMappedMemory(other.mMappedMemory),
       mSerial(other.mSerial),
-      mCountRemainsEmpty(0)
+      mCountRemainsEmpty(0),
+      mGuard(other.mGuard)
 {}
 
 BufferBlock &BufferBlock::operator=(BufferBlock &&other)
@@ -55,6 +59,7 @@ BufferBlock &BufferBlock::operator=(BufferBlock &&other)
     std::swap(mMappedMemory, other.mMappedMemory);
     std::swap(mSerial, other.mSerial);
     std::swap(mCountRemainsEmpty, other.mCountRemainsEmpty);
+    std::swap(mGuard, other.mGuard);
     return *this;
 }
 
@@ -88,20 +93,24 @@ VkResult BufferBlock::init(ErrorContext *context,
                            vma::VirtualBlockCreateFlags flags,
                            DeviceMemory &deviceMemory,
                            VkMemoryPropertyFlags memoryPropertyFlags,
-                           VkDeviceSize size)
+                           VkDeviceSize size,
+                           VkDeviceSize guard)
 {
     Renderer *renderer = context->getRenderer();
     ASSERT(!mVirtualBlock.valid());
     ASSERT(!mBuffer.valid());
     ASSERT(!mDeviceMemory.valid());
 
+    // The guard is outside the block's size: the VkBuffer is size + guard bytes, so a block
+    // holds as much as its pool sized it for.
+    mGuard = guard;
     VK_RESULT_TRY(mVirtualBlock.init(renderer->getDevice(), flags, size));
 
     mBuffer               = std::move(buffer);
     mDeviceMemory         = std::move(deviceMemory);
     mMemoryPropertyFlags  = memoryPropertyFlags;
     mSize                 = size;
-    mAllocatedBufferSize  = size;
+    mAllocatedBufferSize  = size + guard;
     mMemoryAllocationType = MemoryAllocationType::Buffer;
     mMemoryTypeIndex      = memoryTypeIndex;
     mMappedMemory         = nullptr;
@@ -138,7 +147,16 @@ void BufferBlock::initWithoutVirtualBlock(ErrorContext *context,
 VkResult BufferBlock::map(const VkDevice device)
 {
     ASSERT(mMappedMemory == nullptr);
-    return mDeviceMemory.map(device, 0, mAllocatedBufferSize, 0, &mMappedMemory);
+    VkResult result = mDeviceMemory.map(device, 0, mAllocatedBufferSize, 0, &mMappedMemory);
+    if (result == VK_SUCCESS && mGuard != 0)
+    {
+        // Nothing is ever written to the guard; device-local blocks are fresh allocations, which
+        // the OS hands out zeroed.
+#pragma clang unsafe_buffer_usage begin
+        memset(mMappedMemory, 0, static_cast<size_t>(mGuard));
+#pragma clang unsafe_buffer_usage end
+    }
+    return result;
 }
 
 void BufferBlock::unmap(const VkDevice device)
@@ -154,7 +172,20 @@ VkResult BufferBlock::allocate(VkDeviceSize size,
 {
     std::unique_lock<angle::SimpleMutex> lock(mVirtualBlockMutex);
     mCountRemainsEmpty = 0;
-    return mVirtualBlock.allocate(size, alignment, allocationOut, offsetOut);
+    if (mGuard == 0)
+    {
+        return mVirtualBlock.allocate(size, alignment, allocationOut, offsetOut);
+    }
+    // Buffer offsets are virtual offsets plus the guard. Alignments are powers of two, so the
+    // guard keeps any alignment up to its size; a larger one is taken from an over-sized range.
+    const bool keepsAlignment = alignment <= mGuard;
+    VkResult result = mVirtualBlock.allocate(keepsAlignment ? size : size + alignment, alignment,
+                                             allocationOut, offsetOut);
+    if (result == VK_SUCCESS)
+    {
+        *offsetOut += keepsAlignment ? mGuard : alignment;
+    }
+    return result;
 }
 
 void BufferBlock::free(VmaVirtualAllocation allocation, VkDeviceSize offset)

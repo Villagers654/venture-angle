@@ -43,7 +43,8 @@ class BufferBlock final : angle::NonCopyable
                   vma::VirtualBlockCreateFlags flags,
                   DeviceMemory &deviceMemory,
                   VkMemoryPropertyFlags memoryPropertyFlags,
-                  VkDeviceSize size);
+                  VkDeviceSize size,
+                  VkDeviceSize guard = 0);
     void initWithoutVirtualBlock(ErrorContext *context,
                                  Buffer &buffer,
                                  MemoryAllocationType memoryAllocationType,
@@ -85,6 +86,14 @@ class BufferBlock final : angle::NonCopyable
     int32_t getAndIncrementEmptyCounter();
     void calculateStats(vma::StatInfo *pStatInfo) const;
 
+    // Venture: every suballocation starts at least this far into the block's VkBuffer, and the
+    // bytes before the first one are zero. Shipped Android shaders read a little before the start
+    // of a storage buffer (Unity GPU skinning indexes its bone matrices with -1 for unused
+    // influences); Adreno and Mali return zero there, while GPUs that address storage buffers
+    // directly fault when the read leaves mapped memory. A guard keeps such reads inside memory
+    // that reads as zero without bounds-checking every access.
+    static constexpr VkDeviceSize kGuardSize = 4096;
+
   private:
     mutable angle::SimpleMutex mVirtualBlockMutex;
     VirtualBlock mVirtualBlock;
@@ -108,6 +117,8 @@ class BufferBlock final : angle::NonCopyable
     // buffer block is found to be empty when pruneEmptyBuffer is called. This gets reset whenever
     // it becomes non-empty.
     int32_t mCountRemainsEmpty;
+    // Bytes of the VkBuffer before the virtual block: kGuardSize, or 0 for a small block.
+    VkDeviceSize mGuard = 0;
 };
 using BufferBlockPointer       = std::unique_ptr<BufferBlock>;
 using BufferBlockPointerVector = std::vector<BufferBlockPointer>;

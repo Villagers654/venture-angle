@@ -3348,12 +3348,14 @@ VkResult BufferPool::allocateNewBuffer(ErrorContext *context, VkDeviceSize sizeI
         newSize <<= 1;
     }
     mSize = std::min(newSize, heapSize);
+    // Venture: zeroed bytes before the block's first suballocation (BufferBlock::kGuardSize).
+    const VkDeviceSize guard = mSize >= 4 * BufferBlock::kGuardSize ? BufferBlock::kGuardSize : 0;
 
     // Allocate buffer
     VkBufferCreateInfo createInfo    = {};
     createInfo.sType                 = VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO;
     createInfo.flags                 = 0;
-    createInfo.size                  = mSize;
+    createInfo.size                  = mSize + guard;
     createInfo.usage                 = mUsage;
     createInfo.sharingMode           = VK_SHARING_MODE_EXCLUSIVE;
     createInfo.queueFamilyIndexCount = 0;
@@ -3377,12 +3379,12 @@ VkResult BufferPool::allocateNewBuffer(ErrorContext *context, VkDeviceSize sizeI
     VK_RESULT_TRY(AllocateBufferMemory(
         context, MemoryAllocationType::Buffer, memoryPropertyFlags, &memoryPropertyFlagsOut,
         extraAllocationInfoPtr, &buffer.get(), &memoryTypeIndex, &deviceMemory.get(), &sizeOut));
-    ASSERT(sizeOut >= mSize);
+    ASSERT(sizeOut >= mSize + guard);
 
     // Allocate bufferBlock
     std::unique_ptr<BufferBlock> block = std::make_unique<BufferBlock>();
     VK_RESULT_TRY(block->init(context, buffer.get(), memoryTypeIndex, mVirtualBlockCreateFlags,
-                              deviceMemory.get(), memoryPropertyFlagsOut, mSize));
+                              deviceMemory.get(), memoryPropertyFlagsOut, mSize, guard));
 
     if (mHostVisible)
     {
